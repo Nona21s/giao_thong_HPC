@@ -4,9 +4,14 @@
 
 #include <algorithm>
 #include <array>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 namespace traffic {
 namespace {
@@ -24,13 +29,8 @@ SimulationConfig checked_config(SimulationConfig config) {
     return config;
 }
 
-struct MovePlan {
-    Vehicle vehicle;
-    std::uint32_t speed = 0;
-};
-
 bool inside_intersection(const Vehicle& vehicle,
-                         const std::array<std::array<std::vector<Position>, 3>, 4>& paths,
+                         const RouteTable& paths,
                          std::uint32_t size) {
     const auto& path = paths[index_of(vehicle.approach)][index_of(vehicle.turn)];
     if (vehicle.progress >= path.size()) {
@@ -47,40 +47,43 @@ bool inside_intersection(const Vehicle& vehicle,
 SimulationEngine::SimulationEngine(SimulationConfig config)
     : config_(checked_config(config)),
       current_(config_.grid_size, config_.initial_density, config_.seed),
-      next_(config_.grid_size, 0.0, config_.seed) {}
+      next_(config_.grid_size, 0.0, config_.seed),
+      paths_(Grid::routes(config_.grid_size)),
+      reserved_(static_cast<std::size_t>(config_.grid_size) * config_.grid_size, 0) {
+    plans_.reserve(current_.road_offsets().size());
+    order_.reserve(current_.road_offsets().size());
+}
 
 void SimulationEngine::step() {
-    next_.clear();
+    next_.clear_road_cells();
     std::array<std::uint64_t, 4> departures{};
     std::array<std::uint64_t, 4> departure_waits{};
     const SignalPhase phase = phase_at(tick_, config_);
     const std::uint32_t size = config_.grid_size;
     const std::uint32_t entry_progress = size / 2 - 3;
-    std::array<std::array<std::vector<Position>, 3>, 4> paths;
-    for (Approach approach : all_approaches) {
-        for (Turn turn : all_turns) {
-            paths[index_of(approach)][index_of(turn)] =
-                Grid::path(approach, turn, size);
-        }
-    }
-
-    std::vector<MovePlan> plans;
-    plans.reserve(current_.vehicle_count());
+    plans_.clear();
     const auto& cells = current_.cells();
-    for (std::size_t offset = 0; offset < cells.size(); ++offset) {
+    const auto& road_offsets = current_.road_offsets();
+    for (std::size_t offset : road_offsets) {
         if (!cells[offset].has_value()) {
             continue;
         }
-        plans.push_back({*cells[offset], 0});
+        plans_.push_back({*cells[offset], 0});
     }
 
+    int effective_threads = 1;
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static) num_threads(4) if(config_.use_openmp)
+    effective_threads = config_.openmp_threads == 0
+        ? omp_get_max_threads()
+        : static_cast<int>(config_.openmp_threads);
 #endif
-    for (int plan_index = 0; plan_index < static_cast<int>(plans.size()); ++plan_index) {
-        MovePlan& plan = plans[static_cast<std::size_t>(plan_index)];
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(effective_threads) if(config_.use_openmp)
+#endif
+    for (int plan_index = 0; plan_index < static_cast<int>(plans_.size()); ++plan_index) {
+        MovePlan& plan = plans_[static_cast<std::size_t>(plan_index)];
         Vehicle& vehicle = plan.vehicle;
-        const auto& path = paths[index_of(vehicle.approach)][index_of(vehicle.turn)];
+        const auto& path = paths_[index_of(vehicle.approach)][index_of(vehicle.turn)];
         std::uint32_t speed = std::min(vehicle.speed + 1U, config_.max_speed);
         const std::uint64_t random_key = 0x300000000ULL
             ^ (tick_ * 0x9e3779b97f4a7c15ULL) ^ vehicle.id;
@@ -109,16 +112,14 @@ void SimulationEngine::step() {
         plan.speed = speed;
     }
 
-    std::vector<std::size_t> order(plans.size());
-    for (std::size_t index = 0; index < order.size(); ++index) {
-        order[index] = index;
-    }
-    std::sort(order.begin(), order.end(),
-              [&plans, &paths, phase, size](std::size_t left, std::size_t right) {
-        const Vehicle& a = plans[left].vehicle;
-        const Vehicle& b = plans[right].vehicle;
-        const bool a_inside = inside_intersection(a, paths, size);
-        const bool b_inside = inside_intersection(b, paths, size);
+    order_.resize(plans_.size());
+    std::iota(order_.begin(), order_.end(), 0);
+    std::sort(order_.begin(), order_.end(),
+              [this, phase, size](std::size_t left, std::size_t right) {
+        const Vehicle& a = plans_[left].vehicle;
+        const Vehicle& b = plans_[right].vehicle;
+        const bool a_inside = inside_intersection(a, paths_, size);
+        const bool b_inside = inside_intersection(b, paths_, size);
         if (a_inside != b_inside) {
             return a_inside;
         }
@@ -136,12 +137,14 @@ void SimulationEngine::step() {
         return a.id < b.id;
     });
 
-    std::vector<bool> reserved(cells.size(), false);
-    for (std::size_t plan_index : order) {
-        MovePlan& plan = plans[plan_index];
+    for (std::size_t offset : road_offsets) {
+        reserved_[offset] = 0;
+    }
+    for (std::size_t plan_index : order_) {
+        MovePlan& plan = plans_[plan_index];
         Vehicle vehicle = plan.vehicle;
         const std::size_t direction_index = index_of(vehicle.approach);
-        const auto& path = paths[direction_index][index_of(vehicle.turn)];
+        const auto& path = paths_[direction_index][index_of(vehicle.turn)];
         std::uint32_t speed = plan.speed;
 
         for (std::uint32_t distance = 1; distance <= speed; ++distance) {
@@ -152,7 +155,7 @@ void SimulationEngine::step() {
             }
             const Position point = path[static_cast<std::size_t>(destination_progress)];
             const std::size_t offset = static_cast<std::size_t>(point.second) * size + point.first;
-            if (reserved[offset]) {
+            if (reserved_[offset] != 0) {
                 speed = distance - 1;
                 break;
             }
@@ -163,7 +166,7 @@ void SimulationEngine::step() {
                 path.size() - 1U - vehicle.progress));
         for (std::uint32_t distance = 1; distance <= last_path_step; ++distance) {
             const Position point = path[vehicle.progress + distance];
-            reserved[static_cast<std::size_t>(point.second) * size + point.first] = true;
+            reserved_[static_cast<std::size_t>(point.second) * size + point.first] = 1;
         }
 
         if (static_cast<std::uint64_t>(vehicle.progress) + speed >= path.size()) {
@@ -185,8 +188,7 @@ void SimulationEngine::step() {
         const std::size_t direction_index = index_of(direction);
         const std::uint64_t arrival_key = 0x200000000ULL
             + tick_ * 4ULL + direction_index;
-        const auto& entrance_path =
-            paths[direction_index][index_of(Turn::Straight)];
+        const auto& entrance_path = paths_[direction_index][index_of(Turn::Straight)];
         const Position entrance = entrance_path.front();
         auto& entrance_cell = next_.cell(entrance.first, entrance.second);
         if (!entrance_cell.has_value()
@@ -203,7 +205,7 @@ void SimulationEngine::step() {
         metrics_.record_departures(departures[direction], departure_waits[direction]);
     }
     current_.swap(next_);
-    metrics_.record_queue(static_cast<std::uint64_t>(current_.stopped_count()));
+    metrics_.record_queue(static_cast<std::uint64_t>(current_.road_stopped_count()));
     ++tick_;
 }
 

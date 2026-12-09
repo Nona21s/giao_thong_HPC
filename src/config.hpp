@@ -16,6 +16,7 @@ struct SimulationConfig {
     std::uint32_t max_speed = 5;
     double random_slowdown_probability = 0.1;
     bool use_openmp = false;
+    std::uint32_t openmp_threads = 0;
 };
 
 inline std::string validate_config(const SimulationConfig& config) {
@@ -41,6 +42,9 @@ inline std::string validate_config(const SimulationConfig& config) {
     if (config.north_south_green_ticks == 0 || config.north_south_green_ticks > 1000000
         || config.east_west_green_ticks == 0 || config.east_west_green_ticks > 1000000) {
         return "both green phase durations must be between 1 and 1000000 ticks";
+    }
+    if (config.openmp_threads > 64) {
+        return "openmp_threads must be 0 (runtime default) or between 1 and 64";
     }
     return {};
 }

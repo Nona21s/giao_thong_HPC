@@ -1,8 +1,11 @@
 param(
     [string]$BuildDirectory = ".\build\Release",
     [string]$OutputPath = ".\results\benchmark.csv",
-    [int]$Steps = 10000,
-    [int]$Repetitions = 5
+    [int]$Steps = 1000,
+    [int]$Repetitions = 3,
+    [string]$GridSizes = "100,250,500",
+    [string]$Threads = "1,2,4,8",
+    [switch]$AllScenarios
 )
 
 $ErrorActionPreference = "Stop"
@@ -16,7 +19,18 @@ if ($outputDirectory -and -not (Test-Path $outputDirectory)) {
     New-Item -ItemType Directory -Path $outputDirectory | Out-Null
 }
 
-& $executable --steps $Steps --repetitions $Repetitions --output $OutputPath
+$arguments = @(
+    "--steps", $Steps,
+    "--repetitions", $Repetitions,
+    "--grid-sizes", $GridSizes,
+    "--threads", $Threads,
+    "--output", $OutputPath
+)
+if ($AllScenarios) {
+    $arguments += "--all-scenarios"
+}
+
+& $executable @arguments
 if ($LASTEXITCODE -ne 0) {
     throw "Benchmark failed with exit code $LASTEXITCODE."
 }

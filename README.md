@@ -49,25 +49,29 @@ Trong Visual Studio, dùng **File → Open → Folder...** để mở thư mục
 
 ## Sử dụng
 
-Trong GUI, chọn kịch bản và chỉnh kích thước lưới (mỗi cạnh 50–500 ô, mặc định 500), số bước, mật độ và xác suất xe đến, seed, `vmax`, xác suất giảm tốc NaSch, thời lượng hai pha đèn và chế độ OpenMP. Xe đến và xe ban đầu tự chọn ngẫu nhiên đồng đều hướng rẽ trái, thẳng hoặc phải. Các nút **Chạy**, **Tạm dừng**, **Bước tiếp** và **Đặt lại** điều khiển mô phỏng. Khi sửa tham số, lần chạy/bước kế tiếp sẽ khởi tạo lại mô phỏng theo cấu hình đang hiển thị.
+Trong GUI, chọn kịch bản và chỉnh kích thước lưới (mỗi cạnh 50–500 ô, mặc định 500), số bước, mật độ và xác suất xe đến, seed, `vmax`, xác suất giảm tốc NaSch, thời lượng hai pha đèn và chế độ OpenMP. Khi bật OpenMP, chọn số luồng từ 1 đến 64 (mặc định 4); ô chọn luồng bị khóa khi OpenMP tắt. Xe đến và xe ban đầu tự chọn ngẫu nhiên đồng đều hướng rẽ trái, thẳng hoặc phải. Các nút **Chạy**, **Tạm dừng**, **Bước tiếp** và **Đặt lại** điều khiển mô phỏng. Khi sửa tham số, lần chạy/bước kế tiếp sẽ khởi tạo lại mô phỏng theo cấu hình đang hiển thị.
 
 CLI dùng kịch bản đầu tiên trong `config\scenarios.json` nếu không chỉ định file:
 
 ```powershell
-.\build\Release\traffic_ca.exe --steps 2000 --seed 123 --grid-size 500 --arrival-rate 0.3 --max-speed 5 --slowdown 0.1 --parallel
+.\build\Release\traffic_ca.exe --steps 2000 --seed 123 --grid-size 500 --arrival-rate 0.3 --max-speed 5 --slowdown 0.1 --parallel --threads 8
+.\build\Release\traffic_ca.exe --parallel
 .\build\Release\traffic_ca.exe --scenario .\config\scenarios.json
 ```
 
-`traffic_ca --help` liệt kê các tham số. Kết quả in số xe đã rời lưới, thời gian chờ trung bình, hàng chờ trung bình, xe còn lại và state hash.
+`--threads N` nhận giá trị 1–64 và cần dùng cùng `--parallel`; nếu không chỉ định số luồng, OpenMP dùng mặc định runtime. `traffic_ca --help` liệt kê các tham số. Kết quả in số xe đã rời lưới, thời gian chờ trung bình, hàng chờ trung bình, xe còn lại và state hash.
 
 ## Benchmark
 
 ```powershell
-.\scripts\run_benchmark.ps1
-python .\scripts\plot.py .\results\benchmark.csv
+.\scripts\run_benchmark.ps1 -AllScenarios
+python .\scripts\plot.py .\results\benchmark.csv --view scenario-comparison --grid-size 500 --threads 4
+python .\scripts\plot.py .\results\benchmark.csv --view scenario-speedup --grid-size 500 --threads 4
+python .\scripts\plot.py .\results\benchmark.csv --view thread-scaling --scenario "Giờ cao điểm" --grid-size 500
+python .\scripts\plot.py .\results\benchmark.csv --view grid-scaling --scenario "Giờ cao điểm" --threads 4
 ```
 
-Runner đo chế độ tuần tự và OpenMP, lặp nhiều lần rồi ghi `results\benchmark.csv`. Có thể truyền `-BuildDirectory`, `-OutputPath`, `-Steps` và `-Repetitions`. Cài matplotlib tùy chọn bằng `python -m pip install matplotlib`.
+Runner mặc định đo lưới 100/250/500, OpenMP 1/2/4/8 luồng và 3 lần lặp; thêm `-AllScenarios` để chạy đủ ba kịch bản. Mỗi trường hợp có baseline tuần tự. Có thể truyền `-GridSizes`, `-Threads`, `-Steps`, `-Repetitions`, `-BuildDirectory` và `-OutputPath`. CSV ghi cả kịch bản, lưới, chế độ, số luồng, thời gian và metric. Cài matplotlib tùy chọn bằng `python -m pip install matplotlib`.
 
 ## Cấu trúc
 

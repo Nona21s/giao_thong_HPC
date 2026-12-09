@@ -28,6 +28,8 @@ void test_configuration_validation() {
     require(config.max_speed == 5, "default maximum speed should be five cells per tick");
     require(config.random_slowdown_probability == 0.1,
             "default NaSch slowdown probability should be 0.1");
+    require(config.openmp_threads == 0,
+            "OpenMP thread count should default to the runtime setting");
 
     config.arrival_rate = 1.1;
     require(!traffic::validate_config(config).empty(), "arrival rate above 1 should be rejected");
@@ -39,6 +41,12 @@ void test_configuration_validation() {
     config.grid_size = 500;
     config.random_slowdown_probability = -0.1;
     require(!traffic::validate_config(config).empty(), "negative slowdown probability should be rejected");
+
+    config.random_slowdown_probability = 0.1;
+    config.openmp_threads = 65;
+    require(!traffic::validate_config(config).empty(), "more than 64 OpenMP threads should be rejected");
+    config.openmp_threads = 0;
+    require(traffic::validate_config(config).empty(), "runtime-default OpenMP threads should be valid");
 }
 
 void test_grid_is_two_dimensional() {
@@ -46,6 +54,11 @@ void test_grid_is_two_dimensional() {
     require(grid.size() == 500, "grid width should be 500 cells");
     require(grid.cells().size() == 250000, "grid should store all 250000 cells");
     require(grid.vehicle_count() == 0, "empty grid should contain no vehicles");
+    grid.cell(0, 0) = traffic::Vehicle{0, 1, 0, traffic::Approach::North};
+    require(grid.vehicle_count() == 1 && grid.stopped_count() == 1,
+            "public whole-grid counters should preserve their existing semantics");
+    require(grid.road_vehicle_count() == 0 && grid.road_stopped_count() == 0,
+            "road-only counters should ignore cells outside valid routes");
 }
 
 void test_turn_paths_are_connected_and_exit_on_their_selected_arms() {
@@ -201,6 +214,8 @@ void test_seed_reproducibility() {
     first.run_steps(config.steps);
     second.run_steps(config.steps);
 
+    require(first.state_hash() == 18302933733561955995ULL,
+            "optimized engine should preserve the baseline fixed-seed state hash");
     require(first.state_hash() == second.state_hash(), "same seed should reproduce the same state");
     require(first.metrics().departed() == second.metrics().departed(),
             "same seed should reproduce throughput");
@@ -242,20 +257,25 @@ void test_openmp_matches_sequential() {
     sequential_config.grid_size = 100;
     sequential_config.steps = 250;
     sequential_config.seed = 13579;
-    traffic::SimulationConfig parallel_config = sequential_config;
-    parallel_config.use_openmp = true;
-
     traffic::SimulationEngine sequential(sequential_config);
-    traffic::SimulationEngine parallel(parallel_config);
     sequential.run_steps(sequential_config.steps);
-    parallel.run_steps(parallel_config.steps);
+    for (std::uint32_t thread_count : {1U, 2U, 4U, 8U}) {
+        traffic::SimulationConfig parallel_config = sequential_config;
+        parallel_config.use_openmp = true;
+        parallel_config.openmp_threads = thread_count;
+        traffic::SimulationEngine parallel(parallel_config);
+        parallel.run_steps(parallel_config.steps);
 
-    require(sequential.grid().same_state(parallel.grid()),
-            "OpenMP and sequential modes should have identical cell state");
-    require(sequential.metrics().departed() == parallel.metrics().departed(),
-            "OpenMP and sequential modes should have identical throughput");
-    require(sequential.metrics().average_waiting_time() == parallel.metrics().average_waiting_time(),
-            "OpenMP and sequential modes should have identical average wait");
+        require(sequential.grid().same_state(parallel.grid()),
+                "OpenMP and sequential modes should have identical cell state");
+        require(sequential.state_hash() == parallel.state_hash(),
+                "OpenMP and sequential modes should have identical state hashes");
+        require(sequential.metrics().departed() == parallel.metrics().departed(),
+                "OpenMP and sequential modes should have identical throughput");
+        require(sequential.metrics().average_waiting_time()
+                    == parallel.metrics().average_waiting_time(),
+                "OpenMP and sequential modes should have identical average wait");
+    }
 }
 
 void test_crossing_never_duplicates_vehicles() {

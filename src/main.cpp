@@ -48,6 +48,7 @@ void print_help() {
         << "Traffic cellular automaton simulator\n"
         << "Usage: traffic_ca [--scenario FILE] [--steps N] [--seed N] [--grid-size N]\n"
         << "                  [--arrival-rate P] [--max-speed N] [--slowdown P] [--parallel]\n"
+        << "                  [--threads N]\n"
         << "Options:\n"
         << "  --scenario FILE   Load the first scenario from a JSON file\n"
         << "  --steps N         Override the number of simulation steps\n"
@@ -57,6 +58,7 @@ void print_help() {
         << "  --max-speed N     NaSch maximum speed in cells per tick (1..20)\n"
         << "  --slowdown P      NaSch random slowdown probability (0..1)\n"
         << "  --parallel        Run lane updates with OpenMP\n"
+        << "  --threads N       OpenMP thread count (1..64; requires --parallel)\n"
         << "  --help            Show this help\n";
 }
 
@@ -74,6 +76,7 @@ int main(int argc, char* argv[]) {
         bool has_arrival_rate = false;
         bool has_max_speed = false;
         bool has_slowdown = false;
+        bool has_threads = false;
         bool use_parallel = false;
 
         for (int index = 1; index < argc; ++index) {
@@ -84,6 +87,15 @@ int main(int argc, char* argv[]) {
             }
             if (argument == "--parallel") {
                 use_parallel = true;
+                continue;
+            }
+            if (argument == "--threads") {
+                if (index + 1 >= argc) {
+                    throw std::invalid_argument("Missing value after " + argument);
+                }
+                overrides.openmp_threads =
+                    parse_number<std::uint32_t>(argv[++index], argument);
+                has_threads = true;
                 continue;
             }
             if (argument == "--scenario" || argument == "--steps" || argument == "--seed"
@@ -119,6 +131,13 @@ int main(int argc, char* argv[]) {
             throw std::invalid_argument("Unknown option: " + argument);
         }
 
+        if (has_threads && !use_parallel) {
+            throw std::invalid_argument("--threads requires --parallel");
+        }
+        if (has_threads && overrides.openmp_threads == 0) {
+            throw std::invalid_argument("--threads must be between 1 and 64");
+        }
+
         const auto scenarios = traffic::load_scenarios(
             traffic::resolve_scenario_path(scenario_file));
         traffic::SimulationConfig config = scenarios.front().config;
@@ -141,6 +160,9 @@ int main(int argc, char* argv[]) {
             config.random_slowdown_probability = overrides.random_slowdown_probability;
         }
         config.use_openmp = use_parallel;
+        if (has_threads) {
+            config.openmp_threads = overrides.openmp_threads;
+        }
 
         const std::string validation_error = traffic::validate_config(config);
         if (!validation_error.empty()) {
@@ -151,6 +173,13 @@ int main(int argc, char* argv[]) {
         engine.run_steps(config.steps);
         std::cout << "Scenario: " << scenarios.front().name.toStdString() << '\n'
                   << "Mode: " << (config.use_openmp ? "OpenMP" : "sequential") << '\n'
+                  << (config.use_openmp
+                          ? "OpenMP threads: "
+                                + (config.openmp_threads == 0
+                                       ? std::string("runtime default")
+                                       : std::to_string(config.openmp_threads))
+                                + "\n"
+                          : "")
                   << "Grid: " << config.grid_size << " x " << config.grid_size << '\n'
                   << "NaSch: vmax=" << config.max_speed
                   << ", random slowdown=" << config.random_slowdown_probability << '\n'

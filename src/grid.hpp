@@ -3,6 +3,8 @@
 #include "rng.hpp"
 #include "types.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -11,20 +13,29 @@
 
 namespace traffic {
 
+using RouteTable = std::array<std::array<std::vector<Position>, 3>, 4>;
+
 class Grid {
 public:
     Grid(std::uint32_t size, double initial_density, std::uint64_t seed)
         : size_(size), cells_(static_cast<std::size_t>(size) * size) {
-        const std::uint32_t center = size_ / 2;
-        const std::uint32_t crossing_start = center - 3;
-        std::array<std::array<std::vector<Position>, 3>, 4> paths;
+        const RouteTable paths = routes(size_);
+        const std::uint32_t entry_progress = size_ / 2 - 3;
         for (Approach approach : all_approaches) {
             for (Turn turn : all_turns) {
-                paths[index_of(approach)][index_of(turn)] = path(approach, turn, size_);
+                const auto& route = paths[index_of(approach)][index_of(turn)];
+                for (const Position point : route) {
+                    road_offsets_.push_back(
+                        static_cast<std::size_t>(point.second) * size_ + point.first);
+                }
             }
         }
+        std::sort(road_offsets_.begin(), road_offsets_.end());
+        road_offsets_.erase(std::unique(road_offsets_.begin(), road_offsets_.end()),
+                            road_offsets_.end());
+
         for (Approach approach : all_approaches) {
-            for (std::uint32_t progress = 0; progress < crossing_start; ++progress) {
+            for (std::uint32_t progress = 0; progress < entry_progress; ++progress) {
                 const std::uint64_t key = 0x100000000ULL
                     + static_cast<std::uint64_t>(index_of(approach)) * size_ + progress;
                 if (rng::event(seed, key, initial_density)) {
@@ -106,6 +117,16 @@ public:
         return result;
     }
 
+    static RouteTable routes(std::uint32_t size) {
+        RouteTable result;
+        for (Approach approach : all_approaches) {
+            for (Turn turn : all_turns) {
+                result[index_of(approach)][index_of(turn)] = path(approach, turn, size);
+            }
+        }
+        return result;
+    }
+
     const std::optional<Vehicle>& cell(std::uint32_t x, std::uint32_t y) const {
         return cells_.at(offset(x, y));
     }
@@ -118,6 +139,10 @@ public:
         return cells_;
     }
 
+    const std::vector<std::size_t>& road_offsets() const noexcept {
+        return road_offsets_;
+    }
+
     static bool in_crossing(Approach, std::uint32_t progress,
                             std::uint32_t size) noexcept {
         const std::uint32_t center = size / 2;
@@ -127,6 +152,12 @@ public:
     void clear() noexcept {
         for (auto& current_cell : cells_) {
             current_cell.reset();
+        }
+    }
+
+    void clear_road_cells() noexcept {
+        for (std::size_t offset : road_offsets_) {
+            cells_[offset].reset();
         }
     }
 
@@ -142,9 +173,26 @@ public:
         return count;
     }
 
+    std::size_t road_vehicle_count() const noexcept {
+        std::size_t count = 0;
+        for (std::size_t offset : road_offsets_) {
+            count += cells_[offset].has_value() ? 1U : 0U;
+        }
+        return count;
+    }
+
     std::size_t stopped_count() const noexcept {
         std::size_t count = 0;
         for (const auto& current_cell : cells_) {
+            count += current_cell.has_value() && current_cell->speed == 0 ? 1U : 0U;
+        }
+        return count;
+    }
+
+    std::size_t road_stopped_count() const noexcept {
+        std::size_t count = 0;
+        for (std::size_t offset : road_offsets_) {
+            const auto& current_cell = cells_[offset];
             count += current_cell.has_value() && current_cell->speed == 0 ? 1U : 0U;
         }
         return count;
@@ -164,6 +212,7 @@ private:
 
     std::uint32_t size_;
     std::vector<std::optional<Vehicle>> cells_;
+    std::vector<std::size_t> road_offsets_;
 };
 
 } // namespace traffic

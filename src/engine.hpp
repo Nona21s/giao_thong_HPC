@@ -5,7 +5,9 @@
 #include "metrics.hpp"
 #include "model.hpp"
 
+#include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace traffic {
 
@@ -24,9 +26,18 @@ public:
     std::uint64_t state_hash() const noexcept;
 
 private:
+    struct MovePlan {
+        Vehicle vehicle;
+        std::uint32_t speed = 0;
+    };
+
     SimulationConfig config_;
     Grid current_;
     Grid next_;
+    RouteTable paths_;
+    std::vector<MovePlan> plans_;
+    std::vector<std::size_t> order_;
+    std::vector<std::uint8_t> reserved_;
     TrafficMetrics metrics_;
     std::uint64_t tick_ = 0;
 };

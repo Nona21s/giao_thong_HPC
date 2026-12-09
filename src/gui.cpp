@@ -195,6 +195,11 @@ public:
 
         parallel_box_ = new QCheckBox(QStringLiteral("Cập nhật song song bằng OpenMP"), controls);
         form->addRow(parallel_box_);
+        openmp_threads_box_ = new QSpinBox(controls);
+        openmp_threads_box_->setRange(1, 64);
+        openmp_threads_box_->setValue(4);
+        openmp_threads_box_->setEnabled(false);
+        form->addRow(QStringLiteral("Số luồng OpenMP"), openmp_threads_box_);
         panel->addLayout(form);
 
         auto* buttons = new QHBoxLayout();
@@ -242,7 +247,12 @@ public:
                 this, [this](int) { mark_dirty(); });
         connect(ew_green_box_, qOverload<int>(&QSpinBox::valueChanged),
                 this, [this](int) { mark_dirty(); });
-        connect(parallel_box_, &QCheckBox::toggled, this, [this](bool) { mark_dirty(); });
+        connect(openmp_threads_box_, qOverload<int>(&QSpinBox::valueChanged),
+                this, [this](int) { mark_dirty(); });
+        connect(parallel_box_, &QCheckBox::toggled, this, [this](bool enabled) {
+            openmp_threads_box_->setEnabled(enabled);
+            mark_dirty();
+        });
     }
 
 private:
@@ -277,6 +287,9 @@ private:
         config.north_south_green_ticks = static_cast<std::uint32_t>(ns_green_box_->value());
         config.east_west_green_ticks = static_cast<std::uint32_t>(ew_green_box_->value());
         config.use_openmp = parallel_box_->isChecked();
+        config.openmp_threads = config.use_openmp
+            ? static_cast<std::uint32_t>(openmp_threads_box_->value())
+            : 0;
         return config;
     }
 
@@ -366,6 +379,7 @@ private:
     QSpinBox* seed_box_ = nullptr;
     QSpinBox* ns_green_box_ = nullptr;
     QSpinBox* ew_green_box_ = nullptr;
+    QSpinBox* openmp_threads_box_ = nullptr;
     QCheckBox* parallel_box_ = nullptr;
     QPushButton* run_button_ = nullptr;
     QLabel* status_label_ = nullptr;
