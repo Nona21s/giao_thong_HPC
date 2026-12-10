@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#111a24">
+    <meta name="description" content="Mô phỏng giao thông Cellular Automata 2D chạy trực tiếp trên trình duyệt.">
+    <title>Giao thông HPC — Mô phỏng web</title>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+    <link rel="stylesheet" href="./styles.css">
+    <script type="module" src="./app.mjs"></script>
+  </head>
+  <body>
+    <main class="app-shell">
+      <aside class="sidebar">
+        <header class="brand">
+          <div class="brand-mark" aria-hidden="true">H</div>
+          <div>
+            <p class="eyebrow">CELLULAR AUTOMATA</p>
+            <h1>Giao thông HPC</h1>
+          </div>
+        </header>
+
+        <form id="settings" class="settings">
+          <label class="field">
+            <span>Kịch bản</span>
+            <select id="scenario"></select>
+          </label>
+          <label class="field">
+            <span>Số bước mô phỏng</span>
+            <input id="steps" type="number" min="1" max="10000000" step="1" required>
+          </label>
+          <label class="field">
+            <span>Kích thước lưới mỗi cạnh</span>
+            <input id="grid-size" type="number" min="50" max="500" step="1" required>
+          </label>
+          <label class="field">
+            <span>Tốc độ tối đa (ô/bước)</span>
+            <input id="max-speed" type="number" min="1" max="20" step="1" required>
+          </label>
+          <label class="field">
+            <span>Xác suất giảm tốc NaSch</span>
+            <input id="slowdown" type="number" min="0" max="1" step="0.01" required>
+          </label>
+          <label class="field">
+            <span>Xác suất xe đến</span>
+            <input id="arrival-rate" type="number" min="0" max="1" step="0.01" required>
+          </label>
+          <label class="field">
+            <span>Mật độ xe ban đầu</span>
+            <input id="initial-density" type="number" min="0" max="1" step="0.01" required>
+          </label>
+          <label class="field">
+            <span>Hạt giống ngẫu nhiên</span>
+            <input id="seed" type="text" inputmode="numeric" pattern="[0-9]{1,20}" required>
+          </label>
+          <label class="field">
+            <span>Đèn xanh Bắc/Nam (bước)</span>
+            <input id="north-south-green" type="number" min="1" max="1000000" step="1" required>
+          </label>
+          <label class="field">
+            <span>Đèn xanh Đông/Tây (bước)</span>
+            <input id="east-west-green" type="number" min="1" max="1000000" step="1" required>
+          </label>
+
+          <label class="parallel-toggle">
+            <input id="parallel-mode" type="checkbox">
+            <span>Chạy song song bằng Web Workers</span>
+          </label>
+          <label class="field">
+            <span>Số luồng trình duyệt</span>
+            <input id="thread-count" type="number" min="1" max="64" step="1" value="4" disabled>
+          </label>
+          <p class="runtime-note">
+            Số luồng cao có thể chậm hơn tùy tải mô phỏng và cấu hình máy.
+          </p>
+
+          <div class="button-row">
+            <button id="run" class="button button-primary" type="button">Chạy</button>
+            <button id="step" class="button" type="button">Bước tiếp</button>
+            <button id="reset" class="button button-icon" type="button" aria-label="Đặt lại" title="Đặt lại">↺</button>
+          </div>
+        </form>
+
+        <section class="status-card" aria-label="Trạng thái mô phỏng">
+          <div class="status-heading">
+            <span id="signal-dot" class="signal-dot signal-ns"></span>
+            <strong id="phase">Đang tải kịch bản…</strong>
+          </div>
+          <p id="progress">Bước mô phỏng: —</p>
+          <div class="metrics">
+            <div><span>Xe trên đường</span><strong id="vehicles">—</strong></div>
+            <div><span>Xe qua nút</span><strong id="departed">—</strong></div>
+            <div><span>Chờ trung bình</span><strong id="wait">—</strong></div>
+            <div><span>Hàng chờ TB</span><strong id="queue">—</strong></div>
+          </div>
+          <p id="message" class="message" role="status" aria-live="polite"></p>
+        </section>
+      </aside>
+
+      <section class="simulation-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">MÔ PHỎNG TRỰC TIẾP</p>
+            <h2>Ngã tư bốn hướng</h2>
+          </div>
+          <span class="live-badge"><span></span> TRÌNH DUYỆT</span>
+        </div>
+        <div class="canvas-frame">
+          <canvas id="simulation" aria-label="Mô phỏng xe và đèn tín hiệu tại giao lộ"></canvas>
+        </div>
+        <footer class="legend">
+          <span><i class="legend-car"></i> Xe</span>
+          <span><i class="legend-green"></i> Đèn xanh</span>
+          <span><i class="legend-red"></i> Đèn đỏ</span>
+          <span class="legend-help">Thay đổi tham số sẽ áp dụng khi chạy hoặc bước tiếp.</span>
+        </footer>
+      </section>
+    </main>
+  </body>
+</html>

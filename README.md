@@ -73,6 +73,12 @@ python .\scripts\plot.py .\results\benchmark.csv --view grid-scaling --scenario 
 
 Runner mặc định đo lưới 100/250/500, OpenMP 1/2/4/8 luồng và 3 lần lặp; thêm `-AllScenarios` để chạy đủ ba kịch bản. Mỗi trường hợp có baseline tuần tự. Có thể truyền `-GridSizes`, `-Threads`, `-Steps`, `-Repetitions`, `-BuildDirectory` và `-OutputPath`. CSV ghi cả kịch bản, lưới, chế độ, số luồng, thời gian và metric. Cài matplotlib tùy chọn bằng `python -m pip install matplotlib`.
 
+## Web demo
+
+Phiên bản trình duyệt chạy cùng luật mô phỏng xác định mà không cần cài ứng dụng desktop. Bật **Chạy song song bằng Web Workers** để chia pha lập kế hoạch cho 1–64 worker; số luồng thực tế và hiệu năng phụ thuộc trình duyệt, CPU và tải mô phỏng. Workflow GitHub Pages triển khai trang từ `web/` và dùng chung cấu hình kịch bản trong `config/scenarios.json`.
+
+Sau khi triển khai, mở <https://nona21s.github.io/giao_thong_HPC/>. Để thử trên máy, chạy máy chủ HTTP tại thư mục gốc dự án rồi mở `/web/`; không mở trực tiếp `web/index.html` bằng giao thức `file://` vì trang tải JSON kịch bản bằng `fetch`.
+
 ## Cấu trúc
 
 - `src/`: cấu hình, lưới 2D, RNG xác định, mô hình đèn, engine, metrics, CLI, GUI và benchmark.
